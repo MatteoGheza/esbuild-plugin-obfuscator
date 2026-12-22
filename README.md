@@ -41,9 +41,9 @@ esbuild.build({
 
 The `ObfuscatorPlugin` accepts the following options:
 
-- **filter** (`Array<string>`): A list of micromatch patterns that specify which files should be obfuscated. Default is an empty array `[]`.
+- **filter** (`Array<string>`): A list of micromatch patterns that specify which files should be obfuscated. Default is an empty array `[]`, which matches no source files. When `shouldObfuscateOutput` is `true`, patterns are matched against the output file paths instead, and an empty filter obfuscates all `.js`, `.mjs` and `.cjs` output files.
 
-- **shouldObfuscateOutput** (`boolean`): If set to `true`, the plugin will obfuscate all output files after the build process is completed. Default is `false`.
+- **shouldObfuscateOutput** (`boolean`): If set to `true`, the plugin will obfuscate the output files after the build process is completed, instead of the individual source files. Use `filter` to select which ones. Default is `false`.
 
 - **shouldWriteOutputSourceMap** (`boolean`): If set to `true`, writes the output source map files when obfuscating the final output. This option is only relevant if `shouldObfuscateOutput` is true. Default is `false`.
 
@@ -70,7 +70,7 @@ esbuild.build({
   sourcemap: true, // Enable esbuild source maps
   plugins: [
     ObfuscatorPlugin({
-      shouldObfuscateOutput: true, // Obfuscate all output files
+      shouldObfuscateOutput: true, // Obfuscate all JavaScript output files
       shouldWriteOutputSourceMap: true, // Generate .map files for obfuscated output
       compact: true,
       controlFlowFlattening: true,

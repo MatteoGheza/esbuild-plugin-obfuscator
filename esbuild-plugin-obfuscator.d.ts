@@ -5,6 +5,9 @@ export interface ObfuscatorPluginOptions extends ObfuscatorOptions {
   /**
    * Array of glob patterns to filter which files should be obfuscated.
    * Only files matching these patterns will be processed.
+   * If `shouldObfuscateOutput` is true, patterns are matched against output file paths,
+   * and an empty or missing filter matches all `.js`, `.mjs` and `.cjs` output files.
+   * @default []
    */
   filter?: string[];
   
