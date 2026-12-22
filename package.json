@@ -11,7 +11,7 @@
     },
     "repository": {
         "type": "git",
-        "url": "https://github.com/MatteoGheza/esbuild-plugin-obfuscator"
+        "url": "git+https://github.com/MatteoGheza/esbuild-plugin-obfuscator.git"
     },
     "keywords": [
         "esbuild",
@@ -33,6 +33,7 @@
         "node": ">=20"
     },
     "dependencies": {
+        "@vercel/blob": "~2.3.1",
         "esbuild": "^0.28.2",
         "esbuild-extra": "^0.4.2",
         "javascript-obfuscator": "^5.12.2",
