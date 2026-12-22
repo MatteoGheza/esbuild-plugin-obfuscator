@@ -9,6 +9,18 @@ const pluginName = 'obfuscator';
 // Output files obfuscated when no filter is given (skips CSS, source maps, assets...)
 const defaultOutputPattern = /\.[cm]?js$/;
 
+// esbuild uses this name for the output when there's no outfile or outdir
+const stdoutPattern = /<stdout>$/;
+
+function isJavaScriptOutput(filePath, { entryPoints = [], stdin }) {
+  if (stdoutPattern.test(filePath)) {
+    // There's only one entry point in this case, and it can be a CSS file
+    const [entry] = Object.values(entryPoints);
+    return !/\.css$/.test(entry?.in ?? entry ?? '') && !/css$/.test(stdin?.loader ?? '');
+  }
+  return defaultOutputPattern.test(filePath);
+}
+
 // "!pattern" excludes files, but "!(pattern)" is an extglob
 const isExclusion = (pattern) => /^!(?![!(])/.test(pattern);
 
@@ -137,7 +149,8 @@ export function ObfuscatorPlugin({
       const { onTransform } = getBuildExtensions(build, 'obfuscator');
 
       options = {
-        ignoreRequireImports,
+        // javascript-obfuscator's name for this option
+        ignoreImports: ignoreRequireImports,
         ...options,
       };
 
@@ -160,7 +173,7 @@ export function ObfuscatorPlugin({
             const shouldObfuscate = matchesFilter(
               [filePath],
               filter,
-              defaultOutputPattern.test(filePath),
+              isJavaScriptOutput(filePath, build.initialOptions),
             );
             if (!shouldObfuscate) {
               outputData[filePath] = output.contents;

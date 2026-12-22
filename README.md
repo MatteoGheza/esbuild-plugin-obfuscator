@@ -49,7 +49,7 @@ The `ObfuscatorPlugin` accepts the following options:
 
 - **shouldGenerateSourceMap** (`boolean`): If set to `true`, generates source maps when obfuscating source files, and combines them with esbuild's. Requires esbuild's `sourcemap` option. Default is `false`.
 
-- **ignoreRequireImports** (`boolean`): If set to `true`, it prevents obfuscation of `require` imports. Could be helpful in some cases when for some reason runtime environment requires these imports with static strings only.
+- **ignoreRequireImports** (`boolean`): If set to `true`, it prevents obfuscation of `require` and dynamic `import()` paths. Default is `true`. Without it, esbuild can't bundle the files they point to, and some runtime environments can't resolve them.
 
 - **options** (`Object`): Additional options for the `javascript-obfuscator`. This can include various configurations available in [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator#options).
 
@@ -123,6 +123,8 @@ ObfuscatorPlugin({
 ```
 
 ## Contributing
+
+Run the tests with `npm test`, or `npm run test:coverage` to also measure coverage.
 
 Contributions are welcome! If you would like to contribute to this project, please fork the repository and submit a pull request. Ensure that your code follows the project's style and is well-documented.
 

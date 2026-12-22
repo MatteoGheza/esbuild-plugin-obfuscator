@@ -34,7 +34,8 @@ export interface ObfuscatorPluginOptions extends ObfuscatorOptions {
   shouldGenerateSourceMap?: boolean;
   
   /**
-   * Whether to ignore require imports during obfuscation.
+   * Whether to ignore `require` and dynamic imports during obfuscation, so that esbuild
+   * and the runtime can still resolve them. Same as `ignoreImports`, which takes precedence.
    * @default true
    */
   ignoreRequireImports?: boolean;
