@@ -1,12 +1,13 @@
 {
     "name": "esbuild-plugin-obfuscator",
-    "version": "1.4.0",
+    "version": "2.0.0",
     "description": "An esbuild plugin that obfuscates JavaScript using javascript-obfuscator.",
     "main": "esbuild-plugin-obfuscator.js",
     "types": "esbuild-plugin-obfuscator.d.ts",
     "type": "module",
     "scripts": {
-        "test": "node test/build.js && node test/output.js"
+        "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
+        "test:coverage": "npm test -- --coverage"
     },
     "repository": {
         "type": "git",
@@ -28,10 +29,27 @@
         "url": "https://github.com/matteogheza/esbuild-plugin-obfuscator/issues"
     },
     "homepage": "https://github.com/matteogheza/esbuild-plugin-obfuscator#readme",
+    "engines": {
+        "node": ">=20"
+    },
     "dependencies": {
-        "esbuild": "^0.25.5",
+        "esbuild": "^0.28.2",
         "esbuild-extra": "^0.4.2",
-        "javascript-obfuscator": "^4.1.1",
+        "javascript-obfuscator": "^5.12.2",
         "micromatch": "^4.0.8"
+    },
+    "devDependencies": {
+        "jest": "^30.5.2"
+    },
+    "jest": {
+        "testEnvironment": "node",
+        "testMatch": [
+            "<rootDir>/test/**/*.test.js"
+        ],
+        "transform": {},
+        "collectCoverageFrom": [
+            "esbuild-plugin-obfuscator.js"
+        ],
+        "coverageProvider": "v8"
     }
 }
