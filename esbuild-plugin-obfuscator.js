@@ -6,6 +6,9 @@ import path from 'node:path';
 
 const pluginName = 'obfuscator';
 
+// Output files obfuscated when no filter is given (skips CSS, source maps, assets...)
+const defaultOutputPattern = /\.[cm]?js$/;
+
 export function ObfuscatorPlugin({
   filter = [],
   shouldObfuscateOutput = false,
@@ -40,8 +43,11 @@ export function ObfuscatorPlugin({
 
             const originalCode = output.text;
 
-            // Use micromatch to check if the OUTPUT file matches any patterns in the filter array
-            const shouldObfuscate = micromatch.isMatch(filePath, filter);
+            // Use micromatch to check if the OUTPUT file matches any patterns in the filter array.
+            // Without a filter, obfuscate every JavaScript output file.
+            const shouldObfuscate = filter.length > 0
+              ? micromatch.isMatch(filePath, filter)
+              : defaultOutputPattern.test(filePath);
             if (!shouldObfuscate) {
               outputData[filePath] = output.contents;
               continue;
