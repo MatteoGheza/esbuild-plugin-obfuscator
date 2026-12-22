@@ -5,6 +5,7 @@ export interface ObfuscatorPluginOptions extends ObfuscatorOptions {
   /**
    * Array of glob patterns to filter which files should be obfuscated.
    * Only files matching these patterns will be processed.
+   * Patterns starting with `!` exclude files, regardless of their position.
    * If `shouldObfuscateOutput` is true, patterns are matched against output file paths,
    * and an empty or missing filter matches all `.js`, `.mjs` and `.cjs` output files.
    * @default []
@@ -27,7 +28,7 @@ export interface ObfuscatorPluginOptions extends ObfuscatorOptions {
 
   /**
    * If true, generates source maps during the transform phase.
-   * This controls whether sourcemap URL comments are added to the obfuscated code.
+   * They are combined with esbuild's, so its `sourcemap` option must be enabled too.
    * @default false
    */
   shouldGenerateSourceMap?: boolean;

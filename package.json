@@ -6,7 +6,7 @@
     "types": "esbuild-plugin-obfuscator.d.ts",
     "type": "module",
     "scripts": {
-        "test": "node test/build.js && node test/output.js && node test/define.js"
+        "test": "node test/build.js && node test/output.js && node test/define.js && node test/filter.js && node test/sourcemap.js"
     },
     "repository": {
         "type": "git",

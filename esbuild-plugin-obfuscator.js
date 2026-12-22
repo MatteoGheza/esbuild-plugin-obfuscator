@@ -9,6 +9,26 @@ const pluginName = 'obfuscator';
 // Output files obfuscated when no filter is given (skips CSS, source maps, assets...)
 const defaultOutputPattern = /\.[cm]?js$/;
 
+// "!pattern" excludes files, but "!(pattern)" is an extglob
+const isExclusion = (pattern) => /^!(?![!(])/.test(pattern);
+
+// Checks a file against the filter. Exclusions always win, regardless of the order.
+// `paths` are the possible paths of the file. Exclusions only look at the first one.
+// `fallback` is used when the filter has no including patterns.
+function matchesFilter(paths, filter, fallback) {
+  const patterns = [].concat(filter);
+  const inclusions = patterns.filter((pattern) => !isExclusion(pattern));
+  const exclusions = patterns.filter(isExclusion).map((pattern) => pattern.slice(1));
+
+  // `dot` also excludes files inside directories like node_modules/.pnpm
+  if (micromatch.isMatch(paths[0], exclusions, { dot: true })) {
+    return false;
+  }
+  return inclusions.length > 0
+    ? paths.some((filePath) => micromatch.isMatch(filePath, inclusions))
+    : fallback;
+}
+
 // Returns the esbuild options that replace or remove code by matching names in the source
 function getSubstitutionOptions({ define, drop = [], dropLabels = [], platform, ...rest }) {
   define = { ...define };
@@ -29,13 +49,14 @@ function getSubstitutionOptions({ define, drop = [], dropLabels = [], platform, 
 
 // Obfuscation hides the names that `define`, `drop` and `dropLabels` look for, and it runs
 // before esbuild applies those options. Apply them here first, so that they still work.
-async function applySubstitutions(esbuild, { code, path: sourcefile }, substitutions) {
+// Returns undefined if there's nothing to do.
+async function applySubstitutions(esbuild, { code, path: sourcefile }, substitutions, sourcemap) {
   const { define, drop, dropLabels } = substitutions;
 
   // Leave files that can't be affected untouched
   const names = [...Object.keys(define).map((key) => key.split('.').pop()), ...drop, ...dropLabels];
   if (!names.some((name) => code.includes(name))) {
-    return code;
+    return undefined;
   }
 
   // esbuild only keeps "legal" comments, so mark the obfuscator's conditional comments as such
@@ -44,12 +65,15 @@ async function applySubstitutions(esbuild, { code, path: sourcefile }, substitut
   const result = await esbuild.transform(source, {
     ...substitutions,
     sourcefile,
+    sourcemap,
     loader: 'js',
     charset: 'utf8',
     legalComments: 'inline',
     treeShaking: false,
   });
-  return result.code;
+  return sourcemap
+    ? { code: result.code, map: { ...JSON.parse(result.map), sourcesContent: [code] } }
+    : { code: result.code };
 }
 
 export function ObfuscatorPlugin({
@@ -86,11 +110,13 @@ export function ObfuscatorPlugin({
 
             const originalCode = output.text;
 
-            // Use micromatch to check if the OUTPUT file matches any patterns in the filter array.
-            // Without a filter, obfuscate every JavaScript output file.
-            const shouldObfuscate = filter.length > 0
-              ? micromatch.isMatch(filePath, filter)
-              : defaultOutputPattern.test(filePath);
+            // Check if the OUTPUT file matches the filter.
+            // Without including patterns, obfuscate every JavaScript output file.
+            const shouldObfuscate = matchesFilter(
+              [filePath],
+              filter,
+              defaultOutputPattern.test(filePath),
+            );
             if (!shouldObfuscate) {
               outputData[filePath] = output.contents;
               continue;
@@ -143,45 +169,47 @@ export function ObfuscatorPlugin({
       } else {
         const substitutions = getSubstitutionOptions(build.initialOptions);
 
-        onTransform({
-          loaders: ['js'],
-          namespace: 'file'
-        }, async (args) => {
-          // Use micromatch to check if the input file matches any patterns in the filter array
-          const shouldObfuscate = micromatch.isMatch(args.path, filter);
+        const isIncluded = (args) => {
+          // TypeScript and JSX files are compiled to JavaScript first, and ".js" is added to their
+          // path. Filter on the original path, but still accept patterns written for the new one.
+          return matchesFilter([args.initialPath ?? args.path, args.path], filter, filter.length > 0);
+        };
 
+        // esbuild-extra modifies the options, so each onTransform call needs its own.
+        // Each step returns its own source map (if enabled), and esbuild-extra combines them.
+        const getTransformOptions = () => ({ loaders: ['js'], namespace: 'file' });
+
+        onTransform(getTransformOptions(), async (args) => {
+          if (isIncluded(args)) {
+            return applySubstitutions(build.esbuild, args, substitutions, shouldGenerateSourceMap);
+          }
+        });
+
+        onTransform(getTransformOptions(), async (args) => {
           // If the input file does not match the filter, skip obfuscation
-          if (!shouldObfuscate) {
+          if (!isIncluded(args)) {
             return { code: args.code };
           }
 
-          const code = await applySubstitutions(build.esbuild, args, substitutions);
-
-          // Obfuscate the JavaScript code with conditional sourcemap generation
-          const obfuscatorOptions = {
+          const obfuscationResult = JavaScriptObfuscator.obfuscate(args.code, {
             ...options,
             sourceMap: shouldGenerateSourceMap
-          };
-
-          if (shouldGenerateSourceMap) {
-            obfuscatorOptions.sourceMapFileName = args.path + '.map';
-          }
-
-          const obfuscationResult = JavaScriptObfuscator.obfuscate(code, obfuscatorOptions);
+          });
 
           const obfuscatedCode = obfuscationResult.getObfuscatedCode();
 
           if (debug) {
             console.log(
-              `[${pluginName}] processed: ${path.relative('', args.path)} ` +
+              `[${pluginName}] processed: ${path.relative('', args.initialPath ?? args.path)} ` +
               `(${args.code.length}b => ${obfuscatedCode.length}b)`
             );
           }
 
           if (shouldGenerateSourceMap) {
-            let sourceMap = obfuscationResult.getSourceMap();
-            sourceMap = JSON.parse(sourceMap);
-            sourceMap.sources = [];
+            const sourceMap = JSON.parse(obfuscationResult.getSourceMap());
+            // The obfuscator uses a placeholder for the file name, and trims the source
+            sourceMap.sources = [args.initialPath ?? args.path];
+            sourceMap.sourcesContent = [args.code];
 
             return {
               code: obfuscatedCode,

@@ -47,15 +47,17 @@ The `ObfuscatorPlugin` accepts the following options:
 
 - **shouldWriteOutputSourceMap** (`boolean`): If set to `true`, writes the output source map files when obfuscating the final output. This option is only relevant if `shouldObfuscateOutput` is true. Default is `false`.
 
+- **shouldGenerateSourceMap** (`boolean`): If set to `true`, generates source maps when obfuscating source files, and combines them with esbuild's. Requires esbuild's `sourcemap` option. Default is `false`.
+
 - **ignoreRequireImports** (`boolean`): If set to `true`, it prevents obfuscation of `require` imports. Could be helpful in some cases when for some reason runtime environment requires these imports with static strings only.
 
 - **options** (`Object`): Additional options for the `javascript-obfuscator`. This can include various configurations available in [javascript-obfuscator](https://github.com/javascript-obfuscator/javascript-obfuscator#options).
 
 ### Source Maps Support
 
-The plugin automatically generates source maps for obfuscated code to help with debugging:
+The plugin can generate source maps for obfuscated code to help with debugging:
 
-- **During transform phase**: Source maps are automatically generated and included in esbuild's source map chain, allowing you to debug obfuscated code back to the original source.
+- **During transform phase**: Set `shouldGenerateSourceMap: true`, together with esbuild's `sourcemap` option, to include the obfuscation step in esbuild's source map chain, allowing you to debug obfuscated code back to the original source.
 - **During output phase**: When using `shouldObfuscateOutput: true`, you can enable `shouldWriteOutputSourceMap: true` to write separate `.map` files alongside the obfuscated output files.
 
 ### Example with Output Obfuscation and Source Maps
@@ -83,7 +85,7 @@ esbuild.build({
 
 ### Example with Transform-time Obfuscation and Source Maps
 
-For transform-time obfuscation, source maps are automatically integrated into esbuild's source map chain:
+For transform-time obfuscation, source maps are integrated into esbuild's source map chain:
 
 ```javascript
 esbuild.build({
@@ -94,6 +96,7 @@ esbuild.build({
   plugins: [
     ObfuscatorPlugin({
       filter: ['**/sanitize.js'], // Obfuscate specific files
+      shouldGenerateSourceMap: true, // Map obfuscated code back to the original source
       compact: true,
       controlFlowFlattening: true,
     }),
@@ -109,7 +112,7 @@ The plugin uses [micromatch](https://github.com/micromatch/micromatch) to filter
 
 - `**/*.js` to match all JavaScript files.
 - `**/folder/*.js` to match JavaScript files in a specific folder.
-- `!**/exclude/**` to exclude files from being obfuscated.
+- `!**/exclude/**` to exclude files from being obfuscated. Exclusions always win, regardless of their position in the list. If the list only has exclusions, all other JavaScript and TypeScript files are obfuscated.
 
 ### Example of Filtering
 
