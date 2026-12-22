@@ -9,6 +9,49 @@ const pluginName = 'obfuscator';
 // Output files obfuscated when no filter is given (skips CSS, source maps, assets...)
 const defaultOutputPattern = /\.[cm]?js$/;
 
+// Returns the esbuild options that replace or remove code by matching names in the source
+function getSubstitutionOptions({ define, drop = [], dropLabels = [], platform, ...rest }) {
+  define = { ...define };
+
+  // esbuild defines NODE_ENV by default when building for the browser
+  if (
+    (platform === undefined || platform === 'browser') &&
+    !('process' in define) &&
+    !('process.env.NODE_ENV' in define)
+  ) {
+    const isMinified = ['minifyWhitespace', 'minifyIdentifiers', 'minifySyntax']
+      .every((key) => rest[key] ?? rest.minify);
+    define['process.env.NODE_ENV'] = isMinified ? '"production"' : '"development"';
+  }
+
+  return { define, drop, dropLabels };
+}
+
+// Obfuscation hides the names that `define`, `drop` and `dropLabels` look for, and it runs
+// before esbuild applies those options. Apply them here first, so that they still work.
+async function applySubstitutions(esbuild, { code, path: sourcefile }, substitutions) {
+  const { define, drop, dropLabels } = substitutions;
+
+  // Leave files that can't be affected untouched
+  const names = [...Object.keys(define).map((key) => key.split('.').pop()), ...drop, ...dropLabels];
+  if (!names.some((name) => code.includes(name))) {
+    return code;
+  }
+
+  // esbuild only keeps "legal" comments, so mark the obfuscator's conditional comments as such
+  const source = code.replace(/(\/\/|\/\*)(?=\s*javascript-obfuscator:(?:disable|enable))/g, '$1!');
+
+  const result = await esbuild.transform(source, {
+    ...substitutions,
+    sourcefile,
+    loader: 'js',
+    charset: 'utf8',
+    legalComments: 'inline',
+    treeShaking: false,
+  });
+  return result.code;
+}
+
 export function ObfuscatorPlugin({
   filter = [],
   shouldObfuscateOutput = false,
@@ -98,6 +141,8 @@ export function ObfuscatorPlugin({
           }
         });
       } else {
+        const substitutions = getSubstitutionOptions(build.initialOptions);
+
         onTransform({
           loaders: ['js'],
           namespace: 'file'
@@ -110,6 +155,8 @@ export function ObfuscatorPlugin({
             return { code: args.code };
           }
 
+          const code = await applySubstitutions(build.esbuild, args, substitutions);
+
           // Obfuscate the JavaScript code with conditional sourcemap generation
           const obfuscatorOptions = {
             ...options,
@@ -120,13 +167,13 @@ export function ObfuscatorPlugin({
             obfuscatorOptions.sourceMapFileName = args.path + '.map';
           }
 
-          const obfuscationResult = JavaScriptObfuscator.obfuscate(args.code, obfuscatorOptions);
+          const obfuscationResult = JavaScriptObfuscator.obfuscate(code, obfuscatorOptions);
 
           const obfuscatedCode = obfuscationResult.getObfuscatedCode();
 
           if (debug) {
             console.log(
-              `[${pluginName}] processed: ${filePath} ` +
+              `[${pluginName}] processed: ${path.relative('', args.path)} ` +
               `(${args.code.length}b => ${obfuscatedCode.length}b)`
             );
           }
