@@ -112,7 +112,7 @@ The plugin uses [micromatch](https://github.com/micromatch/micromatch) to filter
 
 - `**/*.js` to match all JavaScript files.
 - `**/folder/*.js` to match JavaScript files in a specific folder.
-- `!**/exclude/**` to exclude files from being obfuscated. Exclusions always win, regardless of their position in the list. If the list only has exclusions, all other JavaScript and TypeScript files are obfuscated.
+- `!**/exclude/**` to exclude files from being obfuscated. Exclusions always win, regardless of their position in the list. If the list only has exclusions, all other JavaScript and TypeScript files (including JSX) are obfuscated.
 
 ### Example of Filtering
 

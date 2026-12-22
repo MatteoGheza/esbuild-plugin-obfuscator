@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
+import { SourceMap } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { ObfuscatorPlugin } from '../esbuild-plugin-obfuscator.js';
 
@@ -45,6 +47,42 @@ try {
   // An explicit filter is honored
   const filtered = await build('filtered', { filter: ['**/other.js'] });
   assert.match(await read(filtered.outdir, 'app.js'), /readableName/);
+
+  // The link to the source map has to resolve to the file that was written
+  for (const [ext, entry] of [['.js', 'app'], ['.mjs', 'app'], ['.cjs', 'app'], ['.js', 'my app#1']]) {
+    for (const sourcemap of [false, true]) {
+      const { outdir } = await build(
+        `map${ext}${entry.length}${sourcemap}`,
+        { shouldWriteOutputSourceMap: true },
+        {
+          entryPoints: { [entry]: path.join(root, 'app.js') },
+          outExtension: { '.js': ext },
+          sourcemap,
+        },
+      );
+      const code = await read(outdir, entry + ext);
+      const links = [...code.matchAll(/sourceMappingURL=(.*)/g)].map((match) => match[1]);
+      assert.equal(links.length, 1);
+      const mapUrl = new URL(links[0], pathToFileURL(path.join(outdir, entry + ext)));
+      const map = JSON.parse(await fs.readFile(mapUrl, 'utf8'));
+      assert.equal(fileURLToPath(mapUrl), path.join(outdir, `${entry}${ext}.map`));
+
+      // It's the obfuscator's map, and it maps the code to the bundle it was made from
+      const position = new SourceMap(map).findEntry(0, code.indexOf('console'));
+      const line = map.sourcesContent[0].split('\n')[position.originalLine];
+      assert.ok(line.slice(position.originalColumn).startsWith('console.log'));
+    }
+  }
+
+  // A base URL is kept
+  const based = await build('base-url', {
+    shouldWriteOutputSourceMap: true,
+    sourceMapBaseUrl: 'https://example.com/maps/',
+  });
+  assert.match(
+    await read(based.outdir, 'app.js'),
+    /sourceMappingURL=https:\/\/example\.com\/maps\/app\.js\.map$/,
+  );
 
   // write: false keeps files off disk, but exposes the obfuscated output
   const { outdir, result } = await build('no-write', {}, { write: false });

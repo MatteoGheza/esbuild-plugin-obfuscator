@@ -47,6 +47,54 @@ function getSubstitutionOptions({ define, drop = [], dropLabels = [], platform, 
   return { define, drop, dropLabels };
 }
 
+// esbuild only keeps "legal" comments, so mark the obfuscator's conditional comments as such
+const keepConditionalComments = (code) => (
+  code.replace(/(\/\/|\/\*)(?=\s*javascript-obfuscator:(?:disable|enable))/g, '$1!')
+);
+
+// Compiles a JSX or TSX file to JavaScript, like esbuild would do without this plugin.
+// esbuild-extra doesn't compile TSX to plain JavaScript, and ignores the JSX options.
+async function compileJsx(esbuild, { code, path: filePath, loader }, initialOptions) {
+  const jsxOptions = Object.fromEntries(
+    ['jsx', 'jsxDev', 'jsxFactory', 'jsxFragment', 'jsxImportSource', 'jsxSideEffects',
+      'absWorkingDir', 'platform', 'tsconfig', 'tsconfigRaw']
+      .filter((key) => initialOptions[key] !== undefined)
+      .map((key) => [key, initialOptions[key]]),
+  );
+  // JSX syntax can't be obfuscated
+  if (jsxOptions.jsx === 'preserve') {
+    jsxOptions.jsx = 'transform';
+  }
+
+  // Unlike the transform API, building the actual file respects its tsconfig.json
+  const result = await esbuild.build({
+    ...jsxOptions,
+    entryPoints: [filePath],
+    outfile: `${filePath}.js`,
+    write: false,
+    sourcemap: 'external',
+    charset: 'utf8',
+    legalComments: 'inline',
+    treeShaking: false,
+    logLevel: 'silent',
+    plugins: [{
+      name: `${pluginName}-jsx`,
+      setup(build) {
+        build.onLoad({ filter: /.*/ }, () => ({ contents: keepConditionalComments(code), loader }));
+      },
+    }],
+  });
+
+  const getOutput = (extension) => (
+    result.outputFiles.find((file) => file.path.endsWith(extension)).text
+  );
+  return {
+    code: getOutput('.js'),
+    map: { ...JSON.parse(getOutput('.map')), sources: [filePath], sourcesContent: [code] },
+    loader: 'js',
+  };
+}
+
 // Obfuscation hides the names that `define`, `drop` and `dropLabels` look for, and it runs
 // before esbuild applies those options. Apply them here first, so that they still work.
 // Returns undefined if there's nothing to do.
@@ -59,10 +107,7 @@ async function applySubstitutions(esbuild, { code, path: sourcefile }, substitut
     return undefined;
   }
 
-  // esbuild only keeps "legal" comments, so mark the obfuscator's conditional comments as such
-  const source = code.replace(/(\/\/|\/\*)(?=\s*javascript-obfuscator:(?:disable|enable))/g, '$1!');
-
-  const result = await esbuild.transform(source, {
+  const result = await esbuild.transform(keepConditionalComments(code), {
     ...substitutions,
     sourcefile,
     sourcemap,
@@ -129,13 +174,16 @@ export function ObfuscatorPlugin({
             };
 
             if (shouldWriteOutputSourceMap) {
-              obfuscatorOptions.sourceMapFileName = filePath + '.map';
+              obfuscatorOptions.sourceMapFileName = path.basename(filePath) + '.map';
             }
-
 
             const obfuscationResult = JavaScriptObfuscator.obfuscate(originalCode, obfuscatorOptions);
 
-            const obfuscatedCode = obfuscationResult.getObfuscatedCode();
+            // The obfuscator changes some file names (like *.mjs.map) in the link to the source map
+            const obfuscatedCode = obfuscationResult.getObfuscatedCode().replace(
+              /(\/\/# sourceMappingURL=(?!data:)(?:.*\/)?)[^/]*$/,
+              (_, prefix) => prefix + encodeURIComponent(obfuscatorOptions.sourceMapFileName),
+            );
             output.contents = new TextEncoder().encode(obfuscatedCode);
 
             // Write the obfuscated code to the file
@@ -144,7 +192,7 @@ export function ObfuscatorPlugin({
             if (shouldWriteOutputSourceMap) {
               const sourceMap = obfuscationResult.getSourceMap();
               // Write the sourcemap file
-              outputData[obfuscatorOptions.sourceMapFileName] = sourceMap;
+              outputData[filePath + '.map'] = sourceMap;
             }
 
             if (debug) {
@@ -177,7 +225,12 @@ export function ObfuscatorPlugin({
 
         // esbuild-extra modifies the options, so each onTransform call needs its own.
         // Each step returns its own source map (if enabled), and esbuild-extra combines them.
-        const getTransformOptions = () => ({ loaders: ['js'], namespace: 'file' });
+        const getTransformOptions = (loaders = ['js']) => ({ loaders, namespace: 'file' });
+
+        // This includes files that aren't obfuscated, because esbuild-extra changes them too
+        onTransform(getTransformOptions(['jsx', 'tsx']), (args) => (
+          compileJsx(build.esbuild, args, build.initialOptions)
+        ));
 
         onTransform(getTransformOptions(), async (args) => {
           if (isIncluded(args)) {
