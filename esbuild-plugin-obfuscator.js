@@ -2,6 +2,7 @@ import JavaScriptObfuscator from 'javascript-obfuscator';
 import micromatch from 'micromatch';
 import { promises as fs } from 'fs';
 import { getBuildExtensions } from 'esbuild-extra';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 
 const pluginName = 'obfuscator';
@@ -23,6 +24,18 @@ function isJavaScriptOutput(filePath, { entryPoints = [], stdin }) {
 
 // "!pattern" excludes files, but "!(pattern)" is an extglob
 const isExclusion = (pattern) => /^!(?![!(])/.test(pattern);
+
+// Adds a file to the build result, or replaces its contents if it's already there
+function setOutputFile(outputFiles, filePath, text) {
+  const contents = new TextEncoder().encode(text);
+  const existing = outputFiles.find((file) => file.path === filePath);
+  if (existing) {
+    existing.contents = contents;
+  } else {
+    const hash = createHash('sha256').update(contents).digest('base64url').slice(0, 11);
+    outputFiles.push({ path: filePath, contents, hash, text });
+  }
+}
 
 // Checks a file against the filter. Exclusions always win, regardless of the order.
 // `paths` are the possible paths of the file. Exclusions only look at the first one.
@@ -161,9 +174,8 @@ export function ObfuscatorPlugin({
         build.initialOptions.write = false;
 
         build.onEnd(async (result) => {
-          const outputData = {};
-
-          for (const output of result.outputFiles) {
+          // Source maps can be added to outputFiles in the loop, so go through a copy
+          for (const output of [...result.outputFiles]) {
             const filePath = output.path;
 
             const originalCode = output.text;
@@ -176,7 +188,6 @@ export function ObfuscatorPlugin({
               isJavaScriptOutput(filePath, build.initialOptions),
             );
             if (!shouldObfuscate) {
-              outputData[filePath] = output.contents;
               continue;
             }
 
@@ -197,15 +208,11 @@ export function ObfuscatorPlugin({
               /(\/\/# sourceMappingURL=(?!data:)(?:.*\/)?)[^/]*$/,
               (_, prefix) => prefix + encodeURIComponent(obfuscatorOptions.sourceMapFileName),
             );
-            output.contents = new TextEncoder().encode(obfuscatedCode);
-
-            // Write the obfuscated code to the file
-            outputData[filePath] = obfuscatedCode;
+            setOutputFile(result.outputFiles, filePath, obfuscatedCode);
 
             if (shouldWriteOutputSourceMap) {
-              const sourceMap = obfuscationResult.getSourceMap();
-              // Write the sourcemap file
-              outputData[filePath + '.map'] = sourceMap;
+              // This replaces esbuild's own source map, if there is one
+              setOutputFile(result.outputFiles, filePath + '.map', obfuscationResult.getSourceMap());
             }
 
             if (debug) {
@@ -221,9 +228,9 @@ export function ObfuscatorPlugin({
 
           // Write modified data if file writing was originally enabled.
           if (writeFlag === undefined || writeFlag) {
-            await Promise.all(Object.entries(outputData).map(async ([p, c]) => {
-              await fs.mkdir(path.dirname(p), { recursive: true });
-              await fs.writeFile(p, c);
+            await Promise.all(result.outputFiles.map(async (file) => {
+              await fs.mkdir(path.dirname(file.path), { recursive: true });
+              await fs.writeFile(file.path, file.contents);
             }));
           }
         });

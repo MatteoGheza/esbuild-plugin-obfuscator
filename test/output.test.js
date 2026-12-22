@@ -134,6 +134,30 @@ describe('shouldWriteOutputSourceMap', () => {
     }
   });
 
+  test.each([false, true, 'external', 'inline'])(
+    'includes the source map in outputFiles with write: false and sourcemap: %j',
+    async (sourcemap) => {
+      const { outdir, result } = await buildOutput(
+        { shouldWriteOutputSourceMap: true },
+        { entryPoints: [project.resolve('app.js')], sourcemap, write: false },
+      );
+      expect(await project.exists(outdir)).toBe(false);
+      expect(result.outputFiles.map((file) => file.path).sort())
+        .toEqual(['app.js', 'app.js.map'].map((file) => project.resolve(outdir, file)));
+
+      const [code, map] = ['app.js', 'app.js.map'].map((name) => (
+        result.outputFiles.find((file) => file.path.endsWith(name))
+      ));
+      for (const file of [code, map]) {
+        expect(file.hash).toEqual(expect.any(String));
+        expect(new TextDecoder().decode(file.contents)).toBe(file.text);
+      }
+      const sourceMap = JSON.parse(map.text);
+      const { line, column } = getOriginalPosition(code.text, sourceMap, 'console');
+      expect(sourceMap.sourcesContent[0].split('\n')[line].slice(column)).toMatch(/^console\.log/);
+    },
+  );
+
   test('keeps a base URL', async () => {
     const { outdir } = await buildOutput({
       shouldWriteOutputSourceMap: true,

@@ -29,10 +29,13 @@
         "url": "https://github.com/matteogheza/esbuild-plugin-obfuscator/issues"
     },
     "homepage": "https://github.com/matteogheza/esbuild-plugin-obfuscator#readme",
+    "engines": {
+        "node": ">=20"
+    },
     "dependencies": {
-        "esbuild": "^0.25.5",
+        "esbuild": "^0.28.2",
         "esbuild-extra": "^0.4.2",
-        "javascript-obfuscator": "^4.1.1",
+        "javascript-obfuscator": "^5.12.2",
         "micromatch": "^4.0.8"
     },
     "devDependencies": {
